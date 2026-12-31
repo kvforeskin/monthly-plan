@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Monthly Plan</title>
+<style>
+:root{--bg:#eef4f3;--card:#fff;--ink:#12302e;--mute:#4f6b68;--main:#0f6b63;--on:#fff;--warn:#a8321f;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1b1a;--card:#172a28;--ink:#e6f2f0;--mute:#9db8b4;--main:#5cc9bb;--on:#06211e;--warn:#ff9a85;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:520px;padding:16px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+h1{font-size:1.3rem;margin:0}h2{font-size:1.05rem;margin:28px 0 8px}
+#sisa{font-size:2.4rem;font-weight:700;font-variant-numeric:tabular-nums}
+input,select,button{font:inherit;padding:10px;border-radius:8px;border:1px solid var(--mute);background:var(--card);color:var(--ink);width:100%;margin-bottom:8px}
+button{background:var(--main);color:var(--on);border:0;font-weight:600}
+li{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #8884}
+ul{list-style:none;padding:0;margin:0}
+li button{width:auto;margin:0;padding:4px 10px;background:none;color:var(--warn)}
+.mute{color:var(--mute)}.minus{color:var(--warn)}
+</style></head><body>
+<h1>Monthly Plan</h1><select id="cur" aria-label="Currency"></select>
+<input type="month" id="bulan" aria-label="Month">
+<div class="mute">Money left this month</div><div id="sisa"></div><div class="mute" id="rinci"></div>
+
+<h2>Add money in or out</h2>
+<form id="fT">
+<select name="jenis"><option value="keluar">Expense</option><option value="masuk">Income</option></select>
+<input name="nama" placeholder="Description" required>
+<input name="jumlah" type="number" min="0.01" step="0.01" placeholder="Amount" required>
+<button>Save entry</button></form>
+<ul id="trx"></ul>
+
+<h2>Spending budget</h2>
+<input type="number" id="anggaran" min="0" step="0.01" placeholder="Limit for this month">
+<div id="status" class="mute"></div>
+
+<h2>Bills</h2>
+<form id="fB">
+<input name="nama" placeholder="Bill name" required>
+<input name="tgl" type="number" min="1" max="31" placeholder="Due day of the month (1-31)" required>
+<button>Add bill</button></form>
+<ul id="tagihan"></ul>
+
+<h2>Goals and savings</h2>
+<form id="fG"><input name="nama" placeholder="Goal, for example Emergency fund" required>
+<input name="nilai" type="number" min="0.01" step="0.01" placeholder="Target amount (leave empty if not money)">
+<button>Add goal</button></form><ul id="target"></ul>
+
+<h2>Shopping list</h2>
+<form id="fS"><input name="nama" placeholder="Item" required>
+<input name="harga" type="number" min="0" step="0.01" placeholder="Estimated price">
+<button>Add item</button></form><ul id="belanja"></ul><div id="total" class="mute"></div>
+
+<h2>Split a bill and discounts</h2>
+<input type="number" id="kTotal" min="0" step="0.01" placeholder="Price or total">
+<input type="number" id="kDisk" min="0" max="100" placeholder="Discount (%)">
+<input type="number" id="kOrang" min="1" placeholder="Number of people">
+<div id="hasil" class="mute"></div>
+
+<h2>Backup</h2>
+<button type="button" id="ekspor">Download backup</button>
+<label>Restore from backup<input type="file" id="impor" accept=".json,application/json"></label>
+<div id="pesan" class="mute" role="status"></div>
+
+<script>
+const $=id=>document.getElementById(id), KEY='rencana-bulanan';
+const kosong=()=>({trx:[],bills:[],budget:{},goals:[],shop:[]});
+let d=kosong();
+try{d={...d,...JSON.parse(localStorage.getItem(KEY))}}catch(e){}
+const rp=n=>new Intl.NumberFormat(undefined,{style:'currency',currency:d.cur||'USD'}).format(n);
+['USD','EUR','GBP','JPY','CNY','INR','IDR','AUD','CAD','CHF','SGD','MYR','PHP','BRL','MXN','ZAR','NGN','EGP','SAR','AED','TRY','KRW'].forEach(c=>$('cur').add(new Option(c,c)));
+$('cur').value=d.cur||'USD';
+$('cur').onchange=e=>{d.cur=e.target.value;save();hitung()};
+const now=new Date();
+$('bulan').value=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
+function save(){try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}render()}
+function row(list,text,buttons){
+  const li=document.createElement('li'),s=document.createElement('span');
+  s.textContent=text;s.style.flex=1;li.append(s);
+  buttons.forEach(([label,fn])=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;li.append(b)});
+  list.append(li);
+}
+function render(){
+  $('target').textContent='';
+  d.goals.forEach(x=>{
+    const info=x.nilai?`: ${rp(x.ada)} of ${rp(x.nilai)} (${Math.floor(x.ada/x.nilai*100)}%)`:x.ada?' (done)':'';
+    row($('target'),x.nama+info,[[x.nilai?'Add funds':x.ada?'Undo':'Done',()=>{
+      if(x.nilai){const n=Number(prompt('Amount to add'));if(!(n>0))return;x.ada+=n}else x.ada=x.ada?0:1;save()}],
+      ['Delete',()=>{d.goals.splice(d.goals.indexOf(x),1);save()}]]);
+  });
+  $('belanja').textContent='';
+  d.shop.forEach(x=>row($('belanja'),`${x.beli?'✓ ':''}${x.nama}${x.harga?': '+rp(x.harga):''}`,[
+    [x.beli?'Undo':'Bought',()=>{x.beli=!x.beli;save()}],
+    ['Delete',()=>{d.shop.splice(d.shop.indexOf(x),1);save()}]]));
+  $('total').textContent='Estimated, not yet bought: '+rp(d.shop.filter(x=>!x.beli).reduce((a,x)=>a+x.harga,0));
+  const m=$('bulan').value, t=d.trx.filter(x=>x.bulan===m);
+  const sum=j=>t.filter(x=>x.jenis===j).reduce((a,x)=>a+x.jumlah,0);
+  const masuk=sum('masuk'),keluar=sum('keluar');
+  $('sisa').textContent=rp(masuk-keluar);
+  $('sisa').className=masuk<keluar?'minus':'';
+  $('rinci').textContent=`In ${rp(masuk)}, out ${rp(keluar)}`;
+  const b=d.budget[m]||0;$('anggaran').value=b||'';
+  $('status').textContent=!b?'No limit set.':keluar>b?`Over by ${rp(keluar-b)}`:`Still available ${rp(b-keluar)}`;
+  $('status').className=b&&keluar>b?'minus':'mute';
+  $('trx').textContent='';
+  t.forEach(x=>row($('trx'),`${x.nama}: ${x.jenis==='masuk'?'+':'-'}${rp(x.jumlah)}`,
+    [['Delete',()=>{d.trx.splice(d.trx.indexOf(x),1);save()}]]));
+  $('tagihan').textContent='';
+  [...d.bills].sort((a,b)=>a.tgl-b.tgl).forEach(x=>{
+    const paid=x.lunas.includes(m);
+    row($('tagihan'),`Day ${x.tgl}: ${x.nama}${paid?' (paid)':''}`,[
+      [paid?'Mark unpaid':'Mark paid',()=>{paid?x.lunas.splice(x.lunas.indexOf(m),1):x.lunas.push(m);save()}],
+      ['Delete',()=>{d.bills.splice(d.bills.indexOf(x),1);save()}]]);
+  });
+}
+$('fT').onsubmit=e=>{e.preventDefault();const f=e.target;
+  d.trx.push({bulan:$('bulan').value,jenis:f.jenis.value,nama:f.nama.value,jumlah:+f.jumlah.value});f.reset();save()};
+$('fB').onsubmit=e=>{e.preventDefault();const f=e.target;
+  d.bills.push({nama:f.nama.value,tgl:+f.tgl.value,lunas:[]});f.reset();save()};
+$('anggaran').onchange=e=>{d.budget[$('bulan').value]=+e.target.value;save()};
+$('bulan').onchange=render;
+$('fG').onsubmit=e=>{e.preventDefault();const f=e.target;
+  d.goals.push({nama:f.nama.value,nilai:+f.nilai.value,ada:0});f.reset();save()};
+$('fS').onsubmit=e=>{e.preventDefault();const f=e.target;
+  d.shop.push({nama:f.nama.value,harga:+f.harga.value,beli:false});f.reset();save()};
+const hitung=()=>{const t=+$('kTotal').value,k=Math.min(100,Math.max(0,+$('kDisk').value)),o=Math.max(1,Math.floor(+$('kOrang').value)),a=t*(1-k/100);
+  $('hasil').textContent=t?`Pay ${rp(a)}, per person ${rp(Math.ceil(a/o*100)/100)}`:''};
+['kTotal','kDisk','kOrang'].forEach(i=>$(i).oninput=hitung);
+$('ekspor').onclick=()=>{const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(d)],{type:'application/json'}));
+  a.download='monthly-plan-backup.json';a.click()};
+$('impor').onchange=async e=>{try{
+  const n=JSON.parse(await e.target.files[0].text());
+  if(!Array.isArray(n.trx)||!Array.isArray(n.bills))throw 0;
+  if(!confirm('Replace current data with this backup?'))return;
+  d={...kosong(),...n};$('cur').value=d.cur||'USD';save();$('pesan').textContent='Data restored.'
+}catch(x){$('pesan').textContent='This backup file could not be read.'}e.target.value=''};
+render();
+</script></body></html>
